@@ -29,9 +29,16 @@ async function run() {
     await client.connect();
 
     const booksCollection = client.db('virtual_bookshelf').collection('books');
+    const userCollection = client.db('virtual_bookshelf').collection('users')
 
     app.get("/books",async(req, res)=>{
       const cursor = booksCollection.find();
+      const result = await cursor.toArray();
+      res.send(result)
+
+    })
+    app.get("/users", async(req, res)=>{
+      const cursor =userCollection.find();
       const result = await cursor.toArray();
       res.send(result)
 
@@ -54,6 +61,12 @@ async function run() {
     res.status(500).send({ error: "Failed to add the book." });
   }
 });
+
+  app.post('/users', async(req, res)=>{
+      const userProfile = req.body;
+      const result = await userCollection.insertOne(userProfile);
+      res.send(result);
+    })
 
     // Send a ping to confirm a successful connection
     await client.db("admin").command({ ping: 1 });
