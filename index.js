@@ -135,7 +135,22 @@ async function run() {
     });
 
 
+  app.delete('/books/:id', async(req, res)=>{
+    try {
+      const id = req.params.id;
+      const query ={_id: new ObjectId(id)}
+      const result =await booksCollection.deleteOne(query);
 
+      if (result.deletedCount === 1) {
+          res.send({ success: true, message: "Listing deleted successfully" });
+        } else {
+          res.status(404).send({ success: false, message: "Listing not found" });
+        }
+      
+    } catch (error) {
+      res.status(500).send({ success: false, message: "Failed to delete listing" });
+    }
+  })
     
 
     // user API
