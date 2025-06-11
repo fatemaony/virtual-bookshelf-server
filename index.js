@@ -26,14 +26,37 @@ async function run() {
 
     const booksCollection = client.db('virtual_bookshelf').collection('books');
     const userCollection = client.db('virtual_bookshelf').collection('users');
+    const reviewsCollection = client.db('virtual_bookshelf').collection('reviews');
 
  
+    // app.get("/books", async(req, res) => {
+    //   const cursor = booksCollection.find();
+    //   const result = await cursor.toArray();
+    //   res.send(result)
+    // })
+    
     app.get("/books", async(req, res) => {
-      const cursor = booksCollection.find();
-      const result = await cursor.toArray();
-      res.send(result)
-    })
-
+  try {
+    const { search, status } = req.query;
+    let query = {};   
+    if (search) {
+      query.$or = [
+        { book_title: { $regex: search, $options: 'i' } },
+        { book_author: { $regex: search, $options: 'i' } }
+      ];
+    } 
+    if (status) {
+      query.reading_status = status;
+    }
+    
+    const cursor = booksCollection.find(query);
+    const result = await cursor.toArray();
+    res.send(result);
+   } catch (error) {
+    console.error("Error fetching books:", error);
+    res.status(500).send({ error: "Failed to fetch books." });
+  }
+})
     app.get('/books/:id', async(req, res) => {
       const id = req.params.id;
       const query = {_id: new ObjectId(id)}
@@ -134,6 +157,30 @@ async function run() {
       }
     });
 
+    
+
+ 
+  app.put('/books/:id', async(req, res) => {
+  try {
+    const id = req.params.id;
+    const filter = { _id: new ObjectId(id) };
+    const updatedBook = req.body;
+    updatedBook.updatedAt = new Date();    
+    const updatedDoc = {
+      $set: updatedBook
+    };
+    const result = await booksCollection.updateOne(filter, updatedDoc);   
+    if (result.matchedCount === 0) {
+      return res.status(404).send({ error: "Book not found" });
+    }
+    
+    res.send(result);
+  } catch (error) {
+    console.error("Error updating book:", error);
+    res.status(500).send({ error: "Failed to update book" });
+  }
+});
+
 
   app.delete('/books/:id', async(req, res)=>{
     try {
@@ -152,6 +199,189 @@ async function run() {
     }
   })
     
+
+
+  // Reviews API
+
+
+ // Improved Reviews API Endpoints
+// Replace the existing reviews endpoints in your index.js with these:
+
+// Get reviews for a specific book
+app.get('/reviews', async (req, res) => {
+  try {
+    const { book_id } = req.query;
+    let query = {};
+    
+    if (book_id) {
+      query.book_id = new ObjectId(book_id);
+    }
+    
+    const cursor = reviewsCollection.find(query).sort({ created_at: -1 });
+    const result = await cursor.toArray();
+    res.send(result);
+  } catch (error) {
+    console.error("Error fetching reviews:", error);
+    res.status(500).send({ error: "Failed to fetch reviews." });
+  }
+});
+
+// Create a new review
+app.post('/reviews', async (req, res) => {
+  try {
+    const { book_id, user_email, review_text, rating } = req.body;
+    
+    // Validate required fields
+    if (!book_id || !user_email || !review_text || !rating) {
+      return res.status(400).send({ 
+        error: "Missing required fields: book_id, user_email, review_text, and rating are required" 
+      });
+    }
+
+    // Validate rating range
+    if (rating < 1 || rating > 5) {
+      return res.status(400).send({ error: "Rating must be between 1 and 5" });
+    }
+
+    // Check if user has already reviewed this book
+    const existingReview = await reviewsCollection.findOne({
+      book_id: new ObjectId(book_id),
+      user_email: user_email
+    });
+
+    if (existingReview) {
+      return res.status(400).send({ 
+        error: "You have already reviewed this book. You can edit your existing review instead.",
+        existing_review: existingReview 
+      });
+    }
+
+    const newReview = {
+      book_id: new ObjectId(book_id),
+      user_email: user_email,
+      review_text: review_text.trim(),
+      rating: parseInt(rating),
+      created_at: new Date(),
+      updated_at: new Date()
+    };
+
+    const result = await reviewsCollection.insertOne(newReview);
+    
+    // Return the created review with its ID
+    const createdReview = {
+      _id: result.insertedId,
+      ...newReview
+    };
+
+    res.status(201).send(createdReview);
+  } catch (error) {
+    console.error("Error creating review:", error);
+    
+    if (error.message.includes('ObjectId')) {
+      return res.status(400).send({ error: "Invalid book_id format" });
+    }
+    
+    res.status(500).send({ error: "Failed to create review" });
+  }
+});
+
+// Update a review
+app.put('/reviews/:id', async (req, res) => {
+  try {
+    const reviewId = req.params.id;
+    const { review_text, rating } = req.body;
+    
+    if (!review_text && !rating) {
+      return res.status(400).send({ error: "At least one field (review_text or rating) is required" });
+    }
+    
+    const updateFields = {
+      updated_at: new Date()
+    };
+    
+    if (review_text) {
+      updateFields.review_text = review_text.trim();
+    }
+    
+    if (rating) {
+      if (rating < 1 || rating > 5) {
+        return res.status(400).send({ error: "Rating must be between 1 and 5" });
+      }
+      updateFields.rating = parseInt(rating);
+    }
+    
+    const query = { _id: new ObjectId(reviewId) };
+    const update = { $set: updateFields };
+    
+    const result = await reviewsCollection.updateOne(query, update);
+    
+    if (result.matchedCount === 0) {
+      return res.status(404).send({ error: "Review not found" });
+    }
+    
+    const updatedReview = await reviewsCollection.findOne(query);
+    res.send(updatedReview);
+  } catch (error) {
+    console.error("Error updating review:", error);
+    res.status(500).send({ error: "Failed to update review" });
+  }
+});
+
+// Delete a review
+app.delete('/reviews/:id', async (req, res) => {
+  try {
+    const reviewId = req.params.id;
+    const query = { _id: new ObjectId(reviewId) };
+    
+    const result = await reviewsCollection.deleteOne(query);
+    
+    if (result.deletedCount === 0) {
+      return res.status(404).send({ error: "Review not found" });
+    }
+    
+    res.send({ success: true, message: "Review deleted successfully" });
+  } catch (error) {
+    console.error("Error deleting review:", error);
+    res.status(500).send({ error: "Failed to delete review" });
+  }
+});
+
+// Get review statistics for a book
+app.get('/reviews/stats/:book_id', async (req, res) => {
+  try {
+    const bookId = req.params.book_id;
+    const query = { book_id: new ObjectId(bookId) };
+    
+    const reviews = await reviewsCollection.find(query).toArray();
+    
+    if (reviews.length === 0) {
+      return res.send({
+        book_id: bookId,
+        total_reviews: 0,
+        average_rating: 0,
+        rating_distribution: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 }
+      });
+    }
+    
+    const totalRating = reviews.reduce((sum, review) => sum + review.rating, 0);
+    const averageRating = totalRating / reviews.length;
+    
+    const ratingDistribution = reviews.reduce((dist, review) => {
+      dist[review.rating] = (dist[review.rating] || 0) + 1;
+      return dist;
+    }, { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 });
+    
+    res.send({
+      book_id: bookId,
+      total_reviews: reviews.length,
+      average_rating: Math.round(averageRating * 10) / 10,
+      rating_distribution: ratingDistribution
+    });
+  } catch (error) {
+    console.error("Error fetching review statistics:", error);
+    res.status(500).send({ error: "Failed to fetch review statistics" });
+  }
+});
 
     // user API
     app.get("/users", async(req, res) => {
@@ -230,6 +460,33 @@ async function run() {
       }
     })
 
+    app.put('/users/:email', async(req, res) => {
+    try {
+    const email = req.params.email;
+    const updateData = req.body;    
+    delete updateData.email;
+    updateData.lastUpdated = new Date();
+    const query = { email: email };
+    const update = { $set: updateData };
+    const result = await userCollection.updateOne(query, update);
+    
+    if (result.matchedCount === 0) {
+      return res.status(404).send({ error: "User not found." });
+    }
+      
+    const updatedUser = await userCollection.findOne(query);
+    res.send({ 
+      success: true, 
+      message: "User updated successfully",
+      data: updatedUser,
+      result: result 
+    });
+    
+  } catch (error) {
+    console.error("Error updating user:", error);
+    res.status(500).send({ error: "Failed to update user." });
+  }
+});
     // Delete user
     app.delete('/users/:email', async(req, res) => {
       try {
