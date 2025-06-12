@@ -35,18 +35,24 @@ async function run() {
     //   res.send(result)
     // })
     
-    app.get("/books", async(req, res) => {
+   app.get("/books", async(req, res) => {
   try {
-    const { search, status } = req.query;
+    const { search, status, category } = req.query;
     let query = {};   
+    
     if (search) {
       query.$or = [
         { book_title: { $regex: search, $options: 'i' } },
         { book_author: { $regex: search, $options: 'i' } }
       ];
     } 
+    
     if (status) {
       query.reading_status = status;
+    }
+    
+    if (category) {
+      query.book_category = category;
     }
     
     const cursor = booksCollection.find(query);
@@ -202,12 +208,6 @@ async function run() {
 
 
   // Reviews API
-
-
- // Improved Reviews API Endpoints
-// Replace the existing reviews endpoints in your index.js with these:
-
-// Get reviews for a specific book
 app.get('/reviews', async (req, res) => {
   try {
     const { book_id } = req.query;
@@ -230,20 +230,16 @@ app.get('/reviews', async (req, res) => {
 app.post('/reviews', async (req, res) => {
   try {
     const { book_id, user_email, review_text, rating } = req.body;
-    
-    // Validate required fields
+ 
     if (!book_id || !user_email || !review_text || !rating) {
       return res.status(400).send({ 
         error: "Missing required fields: book_id, user_email, review_text, and rating are required" 
       });
     }
 
-    // Validate rating range
     if (rating < 1 || rating > 5) {
       return res.status(400).send({ error: "Rating must be between 1 and 5" });
     }
-
-    // Check if user has already reviewed this book
     const existingReview = await reviewsCollection.findOne({
       book_id: new ObjectId(book_id),
       user_email: user_email
@@ -267,7 +263,6 @@ app.post('/reviews', async (req, res) => {
 
     const result = await reviewsCollection.insertOne(newReview);
     
-    // Return the created review with its ID
     const createdReview = {
       _id: result.insertedId,
       ...newReview
@@ -284,6 +279,79 @@ app.post('/reviews', async (req, res) => {
     res.status(500).send({ error: "Failed to create review" });
   }
 });
+
+
+// reading status
+
+// Add this to your index.js file in the books API section
+app.patch('/books/:id/reading-status', async (req, res) => {
+  try {
+    const bookId = req.params.id;
+    const { reading_status, user_email } = req.body;
+    
+    if (!reading_status || !user_email) {
+      return res.status(400).send({ 
+        error: "Both reading_status and user_email are required" 
+      });
+    }
+
+    const validStatuses = ["Want-to-Read", "Reading", "Read"];
+    if (!validStatuses.includes(reading_status)) {
+      return res.status(400).send({ 
+        error: "Invalid reading status. Must be one of: Want-to-Read, Reading, Read" 
+      });
+    }
+
+    const query = { _id: new ObjectId(bookId) };
+    const book = await booksCollection.findOne(query);
+    
+    if (!book) {
+      return res.status(404).send({ error: "Book not found" });
+    }
+
+    // Verify the requesting user is the book owner
+    if (book.user_email !== user_email) {
+      return res.status(403).send({ 
+        error: "Only the book owner can update the reading status" 
+      });
+    }
+
+    // Validate status transition
+    const validTransitions = {
+      "Want-to-Read": "Reading",
+      "Reading": "Read"
+    };
+
+    if (validTransitions[book.reading_status] !== reading_status && 
+        book.reading_status !== reading_status) {
+      return res.status(400).send({ 
+        error: `Invalid status transition. Current status: ${book.reading_status}` 
+      });
+    }
+
+    const update = { 
+      $set: { 
+        reading_status: reading_status,
+        updatedAt: new Date() 
+      } 
+    };
+
+    const result = await booksCollection.updateOne(query, update);
+    
+    if (result.matchedCount === 0) {
+      return res.status(404).send({ error: "Book not found" });
+    }
+
+    const updatedBook = await booksCollection.findOne(query);
+    res.send(updatedBook);
+    
+  } catch (error) {
+    console.error("Error updating reading status:", error);
+    res.status(500).send({ error: "Failed to update reading status" });
+  }
+});
+
+
 
 // Update a review
 app.put('/reviews/:id', async (req, res) => {
