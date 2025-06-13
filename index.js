@@ -2,6 +2,8 @@ const express = require('express');
 const cors = require('cors');
 require('dotenv').config();
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
+const admin = require("firebase-admin");
+const serviceAccount = require("./firebase-adminsdk.json");
 
 const app = express()
 const port = process.env.PORT || 3000;
@@ -19,6 +21,32 @@ const client = new MongoClient(uri, {
   }
 });
 
+
+admin.initializeApp({
+  credential: admin.credential.cert(serviceAccount)
+});
+
+
+const verifyFirebaseToken =async (req, res, next)=>{
+  const authHeader = req.headers?.authorization;
+  if(!authHeader || !authHeader.startWith('bearer') ){
+    return res.status(401).send({message : 'unauthorixzed access'})
+  }
+
+  const token = authHeader.split(' ')[1];
+ try{
+   const decoded = await admin.auth().verifyIdToken(token);
+    console.log('token in the middleware', decoded)
+    req.decoded = decoded;
+    next();
+ }
+ catch(error){
+  return res.status(401).send({message: 'unauthorized access'})
+ }
+
+
+}
+
 async function run() {
   try {
     // Connect the client to the server
@@ -28,12 +56,6 @@ async function run() {
     const userCollection = client.db('virtual_bookshelf').collection('users');
     const reviewsCollection = client.db('virtual_bookshelf').collection('reviews');
 
- 
-    // app.get("/books", async(req, res) => {
-    //   const cursor = booksCollection.find();
-    //   const result = await cursor.toArray();
-    //   res.send(result)
-    // })
     
    app.get("/books", async(req, res) => {
   try {
@@ -161,6 +183,12 @@ async function run() {
         console.error("Error fetching upvote stats:", error);
         res.status(500).send({ error: "Failed to fetch upvote statistics" });
       }
+    });
+     app.get('/books/email/:email', async (req, res) => {
+      const email = req.params.email;
+      const query = { userEmail: email };
+      const result = await booksCollection.find(query).toArray();
+      res.send(result);
     });
 
     
