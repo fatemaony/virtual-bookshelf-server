@@ -173,7 +173,7 @@ app.post('/books/:id/upvote', verifyFirebaseToken, async (req, res) => {
   }
 });
 
-app.post('/books', async (req, res) => {
+app.post('/books',verifyFirebaseToken, async (req, res) => {
   try {
     const newBook = {
       ...req.body,
