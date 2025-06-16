@@ -3,7 +3,7 @@ const cors = require('cors');
 require('dotenv').config();
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 const admin = require("firebase-admin");
-const serviceAccount = require("./firebase-adminsdk.json");
+const serviceAccount = require("./firebase-adminsdk");
 
 const app = express()
 const port = process.env.PORT || 3000;
@@ -27,30 +27,30 @@ admin.initializeApp({
 });
 
 
-const verifyFirebaseToken =async (req, res, next)=>{
+const verifyFirebaseToken = async (req, res, next) => {
   const authHeader = req.headers?.authorization;
-  if(!authHeader || !authHeader.startWith('bearer') ){
-    return res.status(401).send({message : 'unauthorixzed access'})
+  
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).send({ message: 'Unauthorized access' });
   }
 
   const token = authHeader.split(' ')[1];
- try{
-   const decoded = await admin.auth().verifyIdToken(token);
-    console.log('token in the middleware', decoded)
+  
+  try {
+    const decoded = await admin.auth().verifyIdToken(token);
+    console.log('Token verified successfully', decoded);
     req.decoded = decoded;
     next();
- }
- catch(error){
-  return res.status(401).send({message: 'unauthorized access'})
- }
-
-
-}
+  } catch (error) {
+    console.error('Error verifying token:', error);
+    return res.status(401).send({ message: 'Unauthorized access' });
+  }
+};
 
 async function run() {
   try {
     // Connect the client to the server
-    await client.connect();
+    // await client.connect();
 
     const booksCollection = client.db('virtual_bookshelf').collection('books');
     const userCollection = client.db('virtual_bookshelf').collection('users');
@@ -92,104 +92,103 @@ async function run() {
       res.send(result)
     })
 
-    app.post('/books', async (req, res) => {
-      try {
-        const newBook = req.body;
-        newBook.upvotes = [];
-        newBook.createdAt = new Date();
-        
-        const result = await booksCollection.insertOne(newBook);
-        res.send(result); 
-      } catch (error) {
-        console.error("Error inserting book:", error);
-        res.status(500).send({ error: "Failed to add the book." });
-      }
-    });
-
-    app.post('/books/:id/upvote', async (req, res) => {
-      try {
-        const bookId = req.params.id;
-        const { userEmail, userName } = req.body;
-        
-        if (!userEmail) {
-          return res.status(400).send({ error: "User email is required" });
-        }
-
-        const query = { _id: new ObjectId(bookId) };
-        const book = await booksCollection.findOne(query);
-        
-        if (!book) {
-          return res.status(404).send({ error: "Book not found" });
-        }
-
-       
-        if (book.addedBy === userEmail) {
-          return res.status(403).send({ error: "Cannot upvote your own book" });
-        }
-        if (!book.upvotes) {
-          book.upvotes = [];
-        }
-
-
-        const upvote = {
-          userEmail: userEmail,
-          userName: userName,
-          upvotedAt: new Date()
-        };
-
-        const update = {
-          $push: { upvotes: upvote },
-          $set: { lastUpvotedAt: new Date() }
-        };
-
-        const result = await booksCollection.updateOne(query, update);
-        
-        if (result.matchedCount === 0) {
-          return res.status(404).send({ error: "Book not found" });
-        }
-
-        const updatedBook = await booksCollection.findOne(query);
-        res.send(updatedBook);
-        
-      } catch (error) {
-        console.error("Error upvoting book:", error);
-        res.status(500).send({ error: "Failed to upvote book" });
-      }
-    });
-
-  
-    app.get('/books/:id/upvotes', async (req, res) => {
-      try {
-        const bookId = req.params.id;
-        const query = { _id: new ObjectId(bookId) };
-        const book = await booksCollection.findOne(query, { 
-          projection: { upvotes: 1, title: 1 } 
-        });
-        
-        if (!book) {
-          return res.status(404).send({ error: "Book not found" });
-        }
-
-        const upvoteStats = {
-          bookId: bookId,
-          title: book.title,
-          totalUpvotes: book.upvotes?.length || 0,
-          upvotes: book.upvotes || [],
-          uniqueUsers: [...new Set((book.upvotes || []).map(u => u.userEmail))].length
-        };
-
-        res.send(upvoteStats);
-      } catch (error) {
-        console.error("Error fetching upvote stats:", error);
-        res.status(500).send({ error: "Failed to fetch upvote statistics" });
-      }
-    });
-     app.get('/books/email/:email', async (req, res) => {
+    app.get('/books/email/:email', async (req, res) => {
       const email = req.params.email;
       const query = { userEmail: email };
       const result = await booksCollection.find(query).toArray();
       res.send(result);
     });
+
+// Updated upvote endpoint in index.js
+// Updated upvote endpoint - replace the existing one in index.js
+app.post('/books/:id/upvote', verifyFirebaseToken, async (req, res) => {
+  try {
+    const bookId = req.params.id;
+    const userEmail = req.decoded.email;
+    const { userName } = req.body;
+    
+    console.log('Upvote request:', { bookId, userEmail, userName });
+    
+    const book = await booksCollection.findOne({ _id: new ObjectId(bookId) });
+    
+    if (!book) {
+      return res.status(404).json({ 
+        success: false,
+        error: "Book not found" 
+      });
+    }
+    
+    // Check if user is trying to upvote their own book
+    if (book.user_email === userEmail) {
+      return res.status(403).json({ 
+        success: false,
+        error: "Cannot upvote your own book"
+      });
+    }
+    
+    // Initialize upvotes array if it doesn't exist
+    if (!book.upvotes) {
+      await booksCollection.updateOne(
+        { _id: new ObjectId(bookId) },
+        { $set: { upvotes: [], upvote: 0 } }
+      );
+    }
+    
+    // Add new upvote (allowing multiple upvotes from same user as per requirements)
+    const result = await booksCollection.updateOne(
+      { _id: new ObjectId(bookId) },
+      { 
+        $inc: { upvote: 1 },
+        $push: { 
+          upvotes: {
+            userEmail: userEmail,
+            userName: userName || 'Anonymous',
+            upvotedAt: new Date()
+          }
+        }
+      }
+    );
+    
+    if (result.modifiedCount === 1) {
+      const updatedBook = await booksCollection.findOne({ _id: new ObjectId(bookId) });
+      console.log('Book upvoted successfully:', updatedBook.upvote);
+      
+      return res.status(200).json({
+        success: true,
+        book: updatedBook,
+        message: "Upvote added successfully"
+      });
+    } else {
+      return res.status(500).json({ 
+        success: false, 
+        error: "Failed to update upvote" 
+      });
+    }
+  } catch (error) {
+    console.error("Error upvoting book:", error);
+    res.status(500).json({ 
+      success: false,
+      error: error.message 
+    });
+  }
+});
+
+app.post('/books', async (req, res) => {
+  try {
+    const newBook = {
+      ...req.body,
+      upvote: 0,        
+      upvotes: [],         
+      createdAt: new Date()
+    };
+    
+    const result = await booksCollection.insertOne(newBook);
+    res.send(result); 
+  } catch (error) {
+    console.error("Error inserting book:", error);
+    res.status(500).send({ error: "Failed to add the book." });
+  }
+});
 
     
 
@@ -311,7 +310,7 @@ app.post('/reviews', async (req, res) => {
 
 // reading status
 
-// Add this to your index.js file in the books API section
+
 app.patch('/books/:id/reading-status', async (req, res) => {
   try {
     const bookId = req.params.id;
@@ -337,14 +336,14 @@ app.patch('/books/:id/reading-status', async (req, res) => {
       return res.status(404).send({ error: "Book not found" });
     }
 
-    // Verify the requesting user is the book owner
+  
     if (book.user_email !== user_email) {
       return res.status(403).send({ 
         error: "Only the book owner can update the reading status" 
       });
     }
 
-    // Validate status transition
+ 
     const validTransitions = {
       "Want-to-Read": "Reading",
       "Reading": "Read"
@@ -442,7 +441,7 @@ app.delete('/reviews/:id', async (req, res) => {
   }
 });
 
-// Get review statistics for a book
+
 app.get('/reviews/stats/:book_id', async (req, res) => {
   try {
     const bookId = req.params.book_id;
@@ -480,6 +479,13 @@ app.get('/reviews/stats/:book_id', async (req, res) => {
 });
 
     // user API
+
+    app.post("/books", verifyFirebaseToken, (req, res) => {
+    res.json({ message: "Access granted", user: req.user });
+   });  
+   app.post("/users/token", verifyFirebaseToken, (req, res) => {
+    res.json({ message: "Access granted", user: req.user });
+   });
     app.get("/users", async(req, res) => {
       try {
         const cursor = userCollection.find();
@@ -556,33 +562,7 @@ app.get('/reviews/stats/:book_id', async (req, res) => {
       }
     })
 
-    app.put('/users/:email', async(req, res) => {
-    try {
-    const email = req.params.email;
-    const updateData = req.body;    
-    delete updateData.email;
-    updateData.lastUpdated = new Date();
-    const query = { email: email };
-    const update = { $set: updateData };
-    const result = await userCollection.updateOne(query, update);
-    
-    if (result.matchedCount === 0) {
-      return res.status(404).send({ error: "User not found." });
-    }
-      
-    const updatedUser = await userCollection.findOne(query);
-    res.send({ 
-      success: true, 
-      message: "User updated successfully",
-      data: updatedUser,
-      result: result 
-    });
-    
-  } catch (error) {
-    console.error("Error updating user:", error);
-    res.status(500).send({ error: "Failed to update user." });
-  }
-});
+  
     // Delete user
     app.delete('/users/:email', async(req, res) => {
       try {
@@ -603,7 +583,7 @@ app.get('/reviews/stats/:book_id', async (req, res) => {
     })
 
    
-    app.patch('/users/:email/login', async(req, res) => {
+    app.patch('/users/:email/login',verifyFirebaseToken, async(req, res) => {
       try {
         const email = req.params.email;
         const query = { email: email };
@@ -628,8 +608,8 @@ app.get('/reviews/stats/:book_id', async (req, res) => {
     })
 
     // Send a ping to confirm a successful connection
-    await client.db("admin").command({ ping: 1 });
-    console.log("Pinged your deployment. You successfully connected to MongoDB!");
+    // await client.db("admin").command({ ping: 1 });
+    // console.log("Pinged your deployment. You successfully connected to MongoDB!");
   } finally {
     // Ensures that the client will close when you finish/error
     // await client.close();
