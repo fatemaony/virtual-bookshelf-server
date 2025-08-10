@@ -616,9 +616,7 @@ app.get('/reviews/stats/:book_id', async (req, res) => {
 }
 run().catch(console.dir);
 
-app.get("/", (req, res) => {
-  res.send("Virtual Bookshelf API is running successfully!")
-})
+
 
 app.listen(port, () => {
   console.log(`Bookshelf API is running on port ${port}`)
