@@ -99,8 +99,7 @@ async function run() {
       res.send(result);
     });
 
-// Updated upvote endpoint in index.js
-// Updated upvote endpoint - replace the existing one in index.js
+
 app.post('/books/:id/upvote', verifyFirebaseToken, async (req, res) => {
   try {
     const bookId = req.params.id;
@@ -118,7 +117,7 @@ app.post('/books/:id/upvote', verifyFirebaseToken, async (req, res) => {
       });
     }
     
-    // Check if user is trying to upvote their own book
+   
     if (book.user_email === userEmail) {
       return res.status(403).json({ 
         success: false,
@@ -126,7 +125,7 @@ app.post('/books/:id/upvote', verifyFirebaseToken, async (req, res) => {
       });
     }
     
-    // Initialize upvotes array if it doesn't exist
+ 
     if (!book.upvotes) {
       await booksCollection.updateOne(
         { _id: new ObjectId(bookId) },
@@ -134,7 +133,7 @@ app.post('/books/:id/upvote', verifyFirebaseToken, async (req, res) => {
       );
     }
     
-    // Add new upvote (allowing multiple upvotes from same user as per requirements)
+    
     const result = await booksCollection.updateOne(
       { _id: new ObjectId(bookId) },
       { 
@@ -193,7 +192,7 @@ app.post('/books',verifyFirebaseToken, async (req, res) => {
     
 
  
-  app.put('/books/:id', async(req, res) => {
+  app.put('/books/:id',verifyFirebaseToken, async(req, res) => {
   try {
     const id = req.params.id;
     const filter = { _id: new ObjectId(id) };
@@ -215,7 +214,7 @@ app.post('/books',verifyFirebaseToken, async (req, res) => {
 });
 
 
-  app.delete('/books/:id', async(req, res)=>{
+  app.delete('/books/:id',verifyFirebaseToken, async(req, res)=>{
     try {
       const id = req.params.id;
       const query ={_id: new ObjectId(id)}
@@ -617,9 +616,7 @@ app.get('/reviews/stats/:book_id', async (req, res) => {
 }
 run().catch(console.dir);
 
-app.get("/", (req, res) => {
-  res.send("Virtual Bookshelf API is running successfully!")
-})
+
 
 app.listen(port, () => {
   console.log(`Bookshelf API is running on port ${port}`)
